@@ -61,6 +61,7 @@ model WorkoutPlan {
   name        String
   description String?
   isActive    Boolean  @default(true)
+  restartedAt DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

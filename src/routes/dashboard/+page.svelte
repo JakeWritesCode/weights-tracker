@@ -64,6 +64,21 @@
 			>
 				Choose different day
 			</a>
+			{#if !data.nextDay.isFirstDay}
+				<form method="POST" action="?/restartPlan" use:enhance class="mt-2">
+					<input type="hidden" name="planId" value={data.nextDay.planId} />
+					<button
+						type="submit"
+						class="w-full rounded-lg px-4 py-2 text-center text-sm text-gray-400 hover:bg-gray-700 hover:text-gray-300"
+						onclick={(e) => {
+							if (!confirm(`Restart ${data.nextDay!.planName} from the beginning?`))
+								e.preventDefault();
+						}}
+					>
+						Restart plan from the beginning
+					</button>
+				</form>
+			{/if}
 		{:else if data.currentPlan}
 			<p class="mb-4 text-gray-400">Continue with {data.currentPlan.name}</p>
 			<a

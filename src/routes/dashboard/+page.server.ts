@@ -1,5 +1,7 @@
-import type { PageServerLoad } from './$types';
+import { fail } from '@sveltejs/kit';
+import type { Actions, PageServerLoad } from './$types';
 import { prisma } from '$lib/server/db';
+import { validateSession } from '$lib/server/auth';
 
 export const load: PageServerLoad = async ({ parent }) => {
 	const { user } = await parent();
@@ -78,6 +80,7 @@ export const load: PageServerLoad = async ({ parent }) => {
 		planName: string;
 		planId: string;
 		exerciseCount: number;
+		isFirstDay: boolean;
 	} | null = null;
 
 	if (recentWorkouts.length > 0) {
@@ -104,7 +107,11 @@ export const load: PageServerLoad = async ({ parent }) => {
 			}
 		});
 
-		if (plan) {
+		// If the plan was restarted after the last workout, start again from the first day
+		const restarted =
+			!!plan?.restartedAt && plan.restartedAt > (lastWorkout.completedAt ?? lastWorkout.startedAt);
+
+		if (plan && !restarted) {
 			// Find current position and get next day
 			let foundCurrent = false;
 			outer: for (const week of plan.weeks) {
@@ -116,7 +123,8 @@ export const load: PageServerLoad = async ({ parent }) => {
 							weekName: week.name,
 							planName: plan.name,
 							planId: plan.id,
-							exerciseCount: day._count.plannedExercises
+							exerciseCount: day._count.plannedExercises,
+							isFirstDay: false
 						};
 						break outer;
 					}
@@ -126,7 +134,7 @@ export const load: PageServerLoad = async ({ parent }) => {
 				}
 			}
 
-			// If no next day found (end of plan), wrap to first day
+			// If no next day found (end of plan, or plan restarted), go to the first day
 			if (!nextDay && plan.weeks.length > 0) {
 				const firstWeek = plan.weeks[0];
 				const firstDay = firstWeek.days.find((d) => d._count.plannedExercises > 0);
@@ -137,7 +145,8 @@ export const load: PageServerLoad = async ({ parent }) => {
 						weekName: firstWeek.name,
 						planName: plan.name,
 						planId: plan.id,
-						exerciseCount: firstDay._count.plannedExercises
+						exerciseCount: firstDay._count.plannedExercises,
+						isFirstDay: true
 					};
 				}
 			}
@@ -150,4 +159,31 @@ export const load: PageServerLoad = async ({ parent }) => {
 		currentPlan,
 		nextDay
 	};
+};
+
+export const actions: Actions = {
+	restartPlan: async ({ request, cookies }) => {
+		const user = await validateSession(cookies);
+		if (!user) return fail(401, { error: 'Unauthorized' });
+
+		const data = await request.formData();
+		const planId = data.get('planId')?.toString();
+
+		if (!planId) {
+			return fail(400, { error: 'Plan ID is required' });
+		}
+
+		const plan = await prisma.workoutPlan.findUnique({ where: { id: planId } });
+
+		if (!plan || plan.userId !== user.id) {
+			return fail(404, { error: 'Plan not found' });
+		}
+
+		await prisma.workoutPlan.update({
+			where: { id: planId },
+			data: { restartedAt: new Date() }
+		});
+
+		return { success: true };
+	}
 };
